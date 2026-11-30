@@ -279,35 +279,47 @@ public class DiverageSetup {
 	 * This returns the closes peak
 	 * 
 	 ****************************************************/
-	public static DiverageDAO findLastDiverageHighClosest(QuoteData[] quotes, int start, int lastbar, double diverageSize ){
-		int totalHighBefore = 5;
-		if ( start < totalHighBefore )
-			start = totalHighBefore;
+	public static DiverageDAO findLastDiverageHighClosest(QuoteData[] quotes, int start, int lastbar, int preBarsLow, /*int gapMaxWidth,*/ double diverageSize ){
+		if ( start < 0 )
+			start = 2;
 
 		int dStart = lastbar - 1;
-    	loop: while( --dStart >= start ){
-    		// lastbar must be a new high vs this window
-    		if ( quotes[dStart].high >= quotes[lastbar].high )
-    			return null;
+    	while( --dStart >= start ){
+
+    		// dStart should be lower than the lastbar
+    		if ( quotes[dStart].high > quotes[lastbar].high )
+    			return null;// continue;
     		
     		// dStart should be the highest other than last bar
-    		for ( int i = dStart+1; i < lastbar; i++)
-    			if (( quotes[i].high >= quotes[dStart].high ) || ( quotes[i].high > quotes[lastbar].high ))
-    				continue loop;
-
-    		for ( int i = 1; i <= totalHighBefore; i++)
-    			if ( quotes[dStart-i].high >= quotes[dStart].high )
-    				continue loop;
+    		QuoteData lastHigh = Utility.getHigh(quotes, dStart+1, lastbar-1);
+    		if ( lastHigh.high > quotes[dStart].high )
+    			continue;
+    		if ( lastHigh.high > quotes[lastbar].high )
+    			continue;  // not the highest
     		
-    		QuoteData pullBackLow = Utility.getLow(quotes, dStart+1, lastbar-1);
+    		//System.out.println("high found at " + quotes[dStart].time + " " + quotes[dStart].high + " " + quotes[lastbar].time + " " + quotes[lastbar].high);
+    		//if ("20241124  18:00:00".equals(quotes[dStart].time ))
+    		//	System.out.println("here");
+    		
+    		QuoteData pullBackLow = Utility.getLow(quotes, dStart+1, lastbar);
     		DiverageDAO dv1 = new DiverageDAO(dStart, lastbar);
     		dv1.triggerPrice = quotes[dStart].high;
     		dv1.pullBackSize = quotes[dStart].high - pullBackLow.low;
     		dv1.pullBackWidth = lastbar - dStart - 1;
-    		dv1.prePos = dStart;
-    		if ( diverageSize > 0 && dv1.pullBackSize < diverageSize )
+    		if (( dv1.pullBackSize < diverageSize )/* || ( dv1.pullBackWidth > gapMaxWidth )*/)
     			continue;
 
+    		// n bar before dStart should be lower
+    		//int preBarsLow = 2; //dv1.pullBackWidth;   // the bar below should be at least the pullback width
+    		int nBarLower = 0;
+      		for ( int i = dStart-1; i >=0; i--)
+    			if ( quotes[i].high < quotes[dStart].high)
+    				nBarLower++;
+    			else
+    				break;
+    		if (nBarLower <= preBarsLow)   
+      			continue;
+    		
     		return dv1;
     	}
     	
@@ -320,34 +332,43 @@ public class DiverageSetup {
 	 * This returns the closes peak
 	 * 
 	 ****************************************************/
-	public static DiverageDAO findLastDiverageLowClosest(QuoteData[] quotes, int start, int lastbar, double diverageSize ){
-		int totalLowBefore = 5;
-		if ( start < totalLowBefore )
-			start = totalLowBefore;
+	public static DiverageDAO findLastDiverageLowClosest(QuoteData[] quotes, int start, int lastbar, int prevBarsHigh, /*int gapMaxWidth,*/ double diverageSize ){
+		if ( start < 0 )
+			start = 2;
 		
     	int dStart = lastbar - 1;
-    	loop: while ( --dStart >= start ){
-    		// lastbar must be a new low vs this window
-    		if ( quotes[dStart].low <= quotes[lastbar].low )
-    			return null;
-    		
-    		// dStart should be the lowest other than last bar
-    		for ( int i = dStart+1; i < lastbar; i++)
-    			if (( quotes[i].low <= quotes[dStart].low ) || ( quotes[i].low < quotes[lastbar].low ))
-    				continue loop;
+    	while ( --dStart >= start ){
 
-    		for ( int i = 1; i <= totalLowBefore; i++)
-    			if ( quotes[dStart-i].low <= quotes[dStart].low )
-    				continue loop;
+    		// dStart should be lower than the lastbar
+    		if ( quotes[dStart].low < quotes[lastbar].low )
+    			return null;  //continue;
     		
-    		QuoteData pullBackHigh = Utility.getHigh(quotes, dStart+1, lastbar-1);
+    		// dStart should be the highest other than last bar
+    		QuoteData lastLow = Utility.getLow(quotes, dStart+1, lastbar-1);
+    		if ( lastLow.low < quotes[dStart].low )
+    			continue;
+    		if ( lastLow.low < quotes[lastbar].low )
+    			continue;  // not the lowest
+    		
+    		QuoteData pullBackHigh = Utility.getHigh(quotes, dStart+1, lastbar);
     		DiverageDAO dv1 = new DiverageDAO(dStart, lastbar);
     		dv1.triggerPrice = quotes[dStart].low;
     		dv1.pullBackSize = pullBackHigh.high - quotes[dStart].low;
     		dv1.pullBackWidth = lastbar - dStart - 1;
-    		dv1.prePos = dStart;
-    		if ( diverageSize > 0 && dv1.pullBackSize < diverageSize )
+    		if (( dv1.pullBackSize < diverageSize )/* || ( dv1.pullBackWidth > gapMaxWidth )*/)
     			continue;
+
+    		// n bar before dStart should be lower
+    		//int prevBarsHigh = 2; //dv1.pullBackWidth;   // the bar below should be at least the pullback width
+    		int nBarHigher = 0;
+      		for ( int i = dStart-1; i >=0; i--)
+    			if ( quotes[i].low > quotes[dStart].low)
+    				nBarHigher++;
+    			else
+    				break;
+
+      		if (nBarHigher <= prevBarsHigh ) 
+      			continue;
 
     		return dv1;
     	}

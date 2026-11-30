@@ -51,6 +51,7 @@ public class RV_Diverage extends TradeManager2 {
 	int DEFAULT_RETRY = 0;
 	int DEFAULT_PROFIT_TARGET = 400;
 	QuoteData currQuoteData, lastQuoteData;
+//	int firstRealTimeDataPosL = 0;
 	double lastTick_bid, lastTick_ask, lastTick_last;
 	int lastTick;
 	long firstRealTime = 0;
@@ -105,12 +106,10 @@ public class RV_Diverage extends TradeManager2 {
 	 *****************************************************************************************************************************/
 	public void process(int req_id, QuoteData data) {
 
-		//if ( req_id != 502 )   
-		  // return;
+		//if ( req_id != 515 ) //500  
+		 //  return;
 
-		//System.out.println("request id:" + req_id + " data:" + data.time);
-		//if (req_id == 509 && "20251109  17:15:00".equals(data.time))
-		//	System.out.println("here");
+		// System.out.println("request id:" + req_id + " data:" + data.time);
 
 		if (req_id == getInstrument().getId_realtime()) {
 
@@ -132,27 +131,23 @@ public class RV_Diverage extends TradeManager2 {
 				// failed breakout
 
 				//checkREVTradeSetup3(data); // large diverage
-				//checkStochasticsDiverage(data); // latest testing
-				//checkSmallBreakOuts(data);
-				
-				//checkDiverageSignal_givenBigTrend(data); // latest <----
+
+				checkDiverageSignal_givenBigTrend(data); // latest <----
 				
 				//checkDiverageSignal_20250212(data);  // 
-				//checkDiverageSignal_20250527(data);  /
-				//checkDiverageSignal_20260118(data, "HOURLY", 48);
-				//checkDiverageSignal_claude(data, "HOURLY", 20);
-				//checkDiverageSignal_claude_pullback(data, "HOURLY", 30);
-				//checkDiverageSignal_claude_pullback2(data, "HOURLY", 30);
-				checkDiverageSignal_claude_pullback_bigbar(data, "HOURLY", 30);
-				//QuoteData[] quotesL = getQuoteData(Constants.CHART_DAILY);
-				//checkDiverageSignal_20260118(data, quotesL, "DAILY", 24);
+				//checkDiverageSignal_20250527(data);  // in progress
 				
-
 				// checkDiverageSignal_narrow_breakout(data);
+				
+				
 				//working on it
 				//checkDiverageSignal_on_200MA(data); 
 				//checkDiverageSignal_on_Barpullback(data);  - on hold
+				
+				
+				
 				// checkDiverageSignal_trend_continuation(data);
+
 				// checkDiverageSignal_all(data,20); // latest
 
 				// if (( trade == null) || ((trade != null) &&
@@ -1587,27 +1582,111 @@ public class RV_Diverage extends TradeManager2 {
 		return null;
 	}
 
-
 	
-	public Trade checkDiverageSignal_20260118(QuoteData data, String time_frame, int gapDiverageWidth){ 
+	public Trade checkDiverageSignal_20250527(QuoteData data){ // to be replace by heckDiverageSignal_givenBigTrend_new
 		QuoteData[] quotes = getQuoteData(Constants.CHART_60_MIN);
-		QuoteData[] quotesL = getQuoteData(Constants.CHART_240_MIN);
-
 		int lastbar = quotes.length - 1;
-		double[] ema = Indicator.calculateEMA(quotes, 20);
-		int bigTrend = TrendAnalysis.determineBigTrendUsingMA(quotesL);
+		double[] ema20 = Indicator.calculateEMA(quotes, 20);
+		boolean newTrade = false;
+		String detectDetail = "";
+		double triggerPrice = 0;
 
-		if (BarUtil.isUpBar(quotes[lastbar]) && (quotes[lastbar].high >= ema[lastbar]) && (bigTrend == Constants.DIRECTION_DOWN)) {
-			for (int i = lastbar - 4; i >= lastbar - gapDiverageWidth; i--) {
-				DiverageDAO dv = DiverageSetup.findLastDiverageHighClosest(quotes, i, lastbar, 0 );  
+		int nbarLow = 2; // the number of bars lower before the last nigh
+		int gapDiverageWidth = 24; // max gap width
+		
+		QuoteData[] quotesL = getQuoteData(Constants.CHART_DAILY);
+		int lastbarL = quotesL.length - 1;
+		//double[] emaL20 = Indicator.calculateEMA(quotesL, 20);
+		int avgBarSizeL = (int)(BarUtil.averageBarSize(quotesL)/PIP_SIZE);
+		int avgBarSize = (int)(BarUtil.averageBarSize(quotes)/PIP_SIZE);
+		
+		// check big trend first
+		HHLLDetector hhllDector = new HHLLDetector(quotesL,PIP_SIZE);
+		BarTrendBarDTO[] trends = hhllDector.getTrends();
+		BarTrendBarDTO lastTrend = trends[trends.length-1];
+		BarTrendBarDTO previousTrend = trends[trends.length-2];
+		BarTrendBarDTO ppTrend = trends[trends.length-3];
+
+		if (lastTrend.getSize(PIP_SIZE) < avgBarSizeL * 2)
+			return null;
+		
+		if ( lastTrend.direction == Constants.DIRECTION_DOWN ) {
+			if (BarUtil.isUpBar(quotes[lastbar]) && (quotes[lastbar].high >= ema20[lastbar])) {
+				double startLow = Utility.getLow(quotesL, lastTrend.begin, lastTrend.end).low;
+				int start = Utility.getQuotePositionByLow(quotes, startLow);
+				
+				PushList pushList = Pattern.findPast1Highs1(quotes, start, lastbar);
+				if ((pushList != null ) && ( pushList.phls != null ) ){
+					PushHighLow[] phls = pushList.phls;
+					PushHighLow lastPush = phls[phls.length - 1]; 
+					
+					if (( lastPush.pullBackSize/PIP_SIZE > 1.5 * avgBarSize ) ||  ( pushList.phls.length >= 5))
+						return null;
+
+					System.out.println("last trend:" + lastTrend.direction + " " + quotesL[lastTrend.begin].time + " " + quotesL[lastTrend.begin].high + " " + quotesL[lastTrend.end].time + " " + quotesL[lastTrend.end].low);
+					System.out.println("start low: " + quotes[start].time + " " + quotes[start].low);
+
+					triggerPrice = quotes[lastPush.prePos].high;
+					
+					QuoteData[] quotesS = getQuoteData(Constants.CHART_1_MIN);
+					int lastbarS = quotesS.length - 1;
+					int triggerPos = Utility.getQuotePositionByHigh(quotesS, triggerPrice);
+
+					if ( quotesS[lastbarS].high < triggerPrice )
+						return null;
+
+					for ( int j = triggerPos + 1; j < lastbarS; j++)
+						if ( quotesS[j].high > triggerPrice )
+							return null;
+
+
+					/*int highEnd = lastPush.prePos;
+					int highStart = highEnd;
+					while (BarUtil.isUpBar(quote5[highStart-1]))
+						highStart--;
+					
+					double pushSize = quote5[highEnd].high - quote5[highStart].low;
+					
+					for (int i = tradeEntryPos5; i <= lastbar5; i++)
+						if ( quote5[i].close < trade.entryPrice) 
+							numOfBarAboveEntry++;
+					//System.out.println("trigger price:" + triggerPrice + " number of bar:" + numOfBarAboveEntry);
+
+					if (( numOfBarAboveEntry < 12 ) && ( pushSize > 0.7 * FIXED_STOP * PIP_SIZE )) {	
+						double price = triggerPrice;
+						warning("close buy trade with preempertive reversal");
+						int remainingPositionSize = trade.remainingPositionSize; 
+						enterMarketPosition(price, remainingPositionSize);
+						return;
+					}*/
+
+				
+			/*	DiverageDAO dv = DiverageSetup.findLastDiverageHighClosest(quotes, start, lastbar, 2, 10 * PIP_SIZE );  
 				if (dv != null) {
-					if ( quotes[lastbar-1].high > dv.triggerPrice )
+					System.out.println("last trend:" + lastTrend.direction + " " + quotesL[lastTrend.begin].time + " " + quotesL[lastTrend.begin].high + " " + quotesL[lastTrend.end].time + " " + quotesL[lastTrend.end].low);
+					System.out.println("start low: " + quotes[start].time + " " + quotes[start].low);
+					System.out.println("diverage:" + quotes[dv.prePos].time + " " + quotes[dv.prePos].high + " " + quotes[dv.curPos].time + " " + quotes[dv.curPos].high + " triggerPrice:" + dv.triggerPrice);
+					
+					//if ( quotes[lastbar-1].close > dv.triggerPrice )
+					//	return null;
+
+					QuoteData[] quotesS = getQuoteData(Constants.CHART_1_MIN);
+					int lastbarS = quotesS.length - 1;
+					int triggerPos = Utility.getQuotePositionByHigh(quotesS, dv.triggerPrice);
+					//System.out.println("Previous low small time frame:" + quotesS[triggerPos].time + " currentTime:" + quotesS[lastbarS].time);
+
+					if ( quotesS[lastbarS].high < dv.triggerPrice )
+						return null;
+
+					for ( int j = triggerPos + 1; j < lastbarS; j++)
+						if ( quotesS[j].high > dv.triggerPrice )
+							return null;
+*/
+
+					if (findTradeHistory(Constants.ACTION_SELL, quotes[start].time) != null)
 						return null;
 					
-					if (findTradeHistory(Constants.ACTION_SELL, quotes[dv.prePos].time) != null)
-						return null;
-					
-					double triggerPrice = dv.triggerPrice;
+					//triggerPrice = quotesS[lastbarS].close;
 
 					if (trade != null) {
 						if (Constants.ACTION_SELL.equals(trade.action)) {
@@ -1616,45 +1695,76 @@ public class RV_Diverage extends TradeManager2 {
 							closePositionByMarket(trade.remainingPositionSize, triggerPrice);
 						}
 					}
+					//if (!( (dv.pullBackSize > 20 * PIP_SIZE) || (dv.pullBackSize > (10 * PIP_SIZE) && (lastTrend.getLength() > 1) )))
+					//	return null;
 
-					String detectDetail = "Prev High:" + quotes[dv.prePos].high + " " + quotes[dv.prePos].time + " pullbackSize: " + dv.pullBackSize / PIP_SIZE + " pullbackWidth: " + dv.pullBackWidth;
-					//warning(symbol + " SELL detected " + data.time + detectDetail);
+					//detectDetail = "Prev High: " + quotes[dv.prePos].time + " " + quotes[dv.prePos].high + " pullbackSize: " + dv.pullBackSize / PIP_SIZE + " pullbackWidth: " + dv.pullBackWidth;
+					warning(symbol + " SELL detected " + data.time + detectDetail);
+					//hhllDector.printTrend(quotesL, PIP_SIZE);
 
 					createOpenTrade(Constants.TRADE_RV, Constants.ACTION_SELL);
 					trade.status = Constants.STATUS_DETECTED;
 					trade.detectTime = quotes[lastbar].time;
-					trade.setFirstBreakOutStartTime(quotes[dv.prePos].time);// for history lookup only
-
-					TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-					tv.addNameValue("Detected", detectDetail);
-					trade.addTradeEvent(tv);
-
-					if ((MODE == Constants.SIGNAL_MODE) || (MODE == Constants.REAL_MODE)) {
-						super.strategy.addStrategyTrigger( trade.symbol + " " + trade.detectTime + " " + trade.action + " " + triggerPrice);
-						super.strategy.sentAlertEmail(AlertOption.detect, trade.symbol + " " + time_frame + " " + trade.action + " " + triggerPrice, trade);
-					}
-							 
-					if (MODE == Constants.SIGNAL_MODE) {
-						removeTrade();
-						return null;
-					} else {
-						enterMarketPosition(triggerPrice);
-						return trade;
-					}
+					trade.setFirstBreakOutStartTime(quotes[start].time);// for history lookup only
+					newTrade = true;
 				}
 			}
-		} else if (BarUtil.isDownBar(quotes[lastbar]) && (quotes[lastbar].low <= ema[lastbar])&& (bigTrend == Constants.DIRECTION_UP)) {
-			for (int i = lastbar - 4; i >= lastbar - gapDiverageWidth; i--) {
-				DiverageDAO dv = DiverageSetup.findLastDiverageLowClosest(quotes, i, lastbar, 0 );  
+		}else if ( lastTrend.direction == Constants.DIRECTION_UP ) {
+			
+			if (BarUtil.isDownBar(quotes[lastbar]) && (quotes[lastbar].low <= ema20[lastbar])) {
+				double startHigh = Utility.getHigh(quotesL, lastTrend.begin, lastTrend.end).high;
+				int start = Utility.getQuotePositionByHigh(quotes, startHigh);
+				
+				PushList pushList = Pattern.findPast1Lows1(quotes, start, lastbar);
+				if ((pushList != null ) && ( pushList.phls != null )){
+					PushHighLow[] phls = pushList.phls;
+					PushHighLow lastPush = phls[phls.length - 1]; 
+					
+					if (( lastPush.pullBackSize/PIP_SIZE > 1.5 * avgBarSize ) ||  ( pushList.phls.length >= 5))
+						return null;
+
+					System.out.println("last trend:" + lastTrend.direction + " " + quotesL[lastTrend.begin].time + " " + quotesL[lastTrend.begin].low + " " + quotesL[lastTrend.end].time + " " + quotesL[lastTrend.end].high);
+					System.out.println("start high: " + quotes[start].time + " " + quotes[start].high);
+
+					triggerPrice = quotes[lastPush.prePos].low;
+					
+					QuoteData[] quotesS = getQuoteData(Constants.CHART_1_MIN);
+					int lastbarS = quotesS.length - 1;
+					int triggerPos = Utility.getQuotePositionByLow(quotesS, triggerPrice);
+
+					if ( quotesS[lastbarS].low > triggerPrice )
+						return null;
+
+					for ( int j = triggerPos + 1; j < lastbarS; j++)
+						if ( quotesS[j].low < triggerPrice )
+							return null;
+
+					
+			/*	DiverageDAO dv = DiverageSetup.findLastDiverageLowClosest(quotes, start, lastbar, 2, 10 * PIP_SIZE );  
 				if (dv != null) {
-					if ( quotes[lastbar-1].low < dv.triggerPrice )
+					//System.out.println("previous trend:" + quotesL[previousTrend.begin].time + " " + quotesL[previousTrend.begin].low + " " + quotesL[previousTrend.end].time + " " + quotesL[previousTrend.end].high);
+					//System.out.println("last trend:" + quotesL[lastTrend.begin].time + " " + quotesL[lastTrend.begin].low + " " + quotesL[lastTrend.end].time + " " + quotesL[lastTrend.end].high);
+					//System.out.println("diverage:" + quotes[dv.prePos].time + " " + quotes[dv.prePos].low + " " + quotes[dv.curPos].time + " " + quotes[dv.curPos].low + " triggerPrice:" + dv.triggerPrice);
+					
+					QuoteData[] quotesS = getQuoteData(Constants.CHART_1_MIN);
+					int lastbarS = quotesS.length - 1;
+					int triggerPos = Utility.getQuotePositionByLow(quotesS, dv.triggerPrice);
+					if ( triggerPos == -1 )
+						return null;
+					//System.out.println("Previous low small time frame:" + quotesS[triggerPos].time + " currentTime:" + quotesS[lastbarS].time);
+
+					if ( quotesS[lastbarS].low > dv.triggerPrice )
+						return null;
+
+					for ( int j = triggerPos + 1; j < lastbarS; j++)
+						if ( quotesS[j].low < dv.triggerPrice )
+							return null;
+					
+					triggerPrice = quotesS[lastbarS].close;
+				*/	
+					if (findTradeHistory(Constants.ACTION_BUY, quotes[start].time) != null)
 						return null;
 					
-					if (findTradeHistory(Constants.ACTION_BUY, quotes[dv.prePos].time) != null)
-						return null;
-
-					double triggerPrice = dv.triggerPrice;
-
 					if (trade != null) {
 						if (Constants.ACTION_BUY.equals(trade.action)) {
 							return trade;
@@ -1662,710 +1772,45 @@ public class RV_Diverage extends TradeManager2 {
 							closePositionByMarket(trade.remainingPositionSize, triggerPrice);
 						}
 					}
+					//if (!( (dv.pullBackSize > 20 * PIP_SIZE) || (dv.pullBackSize > (10 * PIP_SIZE) && (lastTrend.getLength() > 1) )))
+					//	return null;
 
-					String detectDetail = "Prev Low:" + quotes[dv.prePos].low + " " + quotes[dv.prePos].time + " pullbackSize: " + dv.pullBackSize / PIP_SIZE + " pullbackWidth: " + dv.pullBackWidth;
+					//detectDetail = "Prev High: " + quotes[dv.prePos].time + " " + quotes[dv.prePos].high + " pullbackSize: " + dv.pullBackSize / PIP_SIZE + " pullbackWidth: " + dv.pullBackWidth;
+					warning(symbol + " BUY detected " + data.time + detectDetail + " triggerPrice:" + triggerPrice);
+					//hhllDector.printTrend(quotesL, PIP_SIZE);
 
 					createOpenTrade(Constants.TRADE_RV, Constants.ACTION_BUY);
 					trade.status = Constants.STATUS_DETECTED;
 					trade.detectTime = quotes[lastbar].time;
-					trade.setFirstBreakOutStartTime(quotes[dv.prePos].time);// for history lookup only
-
-					TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-					tv.addNameValue("Detected", detectDetail);
-					tv.addNameValue("Previous Low", Double.toString(quotes[dv.prePos].low));
-					tv.addNameValue("Previous Low Time", quotes[dv.prePos].time);
-					trade.addTradeEvent(tv);
-
-					if ((MODE == Constants.SIGNAL_MODE) || (MODE == Constants.REAL_MODE)) {
-						super.strategy.addStrategyTrigger( trade.symbol + " " + trade.detectTime + " " + trade.action + " " + triggerPrice);
-						super.strategy.sentAlertEmail(AlertOption.detect, trade.symbol + " " + time_frame + " " + trade.action + " " + triggerPrice, trade);
-					}
-
-					if (MODE == Constants.SIGNAL_MODE) {
-						removeTrade();
-						return null;
-					} else {
-						enterMarketPosition(triggerPrice);
-						return trade;
-					}
+					trade.setFirstBreakOutStartTime(quotes[start].time);// for history lookup only
+					newTrade = true;
 				}
 			}
 		}
+
+		if ( newTrade ) {
+			TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
+			tv.addNameValue("Detected", detectDetail);
+			trade.addTradeEvent(tv);
+
+			if ((MODE == Constants.SIGNAL_MODE) || (MODE == Constants.REAL_MODE)) {
+				super.strategy.addStrategyTrigger( trade.symbol + " " + trade.detectTime + " " + trade.action + " " + triggerPrice);
+				super.strategy.sentAlertEmail(AlertOption.detect, trade.symbol + " chart:" + Constants.CHART_60_MIN + " " + trade.action + " " + triggerPrice, trade);
+			}
+					 
+			if (MODE == Constants.SIGNAL_MODE) {
+				removeTrade();
+				return null;
+			} else {
+				enterMarketPosition(triggerPrice);
+				return trade;
+			}
+
+		}
 		return null;
-	}
+	}	
 
 	
-
-	public Trade checkDiverageSignal_claude(QuoteData data, String time_frame, int lookback){
-		QuoteData[] quotes = getQuoteData(Constants.CHART_60_MIN);
-		QuoteData[] quotesL = getQuoteData(Constants.CHART_240_MIN);
-
-		int lastbar = quotes.length - 1;
-		int trigBar = lastbar - 1;
-		int maxFailBars = 3;
-		int minRefAge = 5;
-		int maxBreakOut = 8;
-		int bigTrend = TrendAnalysis.determineBigTrendUsingMA(quotesL);
-
-		if (trigBar < lookback + minRefAge + maxFailBars)
-			return null;
-
-		if (bigTrend == Constants.DIRECTION_DOWN) {
-			for (int b = trigBar; b > trigBar - maxFailBars; b--) {
-				int refPos = b - 1;
-				for (int k = b - 1; k >= b - lookback; k--) {
-					if (quotes[k].high > quotes[refPos].high)
-						refPos = k;
-				}
-				double refHigh = quotes[refPos].high;
-				if ((quotes[b].high <= refHigh) || (refPos > b - minRefAge))
-					continue;
-
-				boolean failed = quotes[trigBar].close < refHigh;
-				double extremeHigh = quotes[b].high;
-				for (int j = b; j < trigBar; j++) {
-					if (quotes[j].close < refHigh)
-						failed = false;
-					extremeHigh = Math.max(extremeHigh, quotes[j].high);
-				}
-				extremeHigh = Math.max(extremeHigh, quotes[trigBar].high);
-				if (!failed || (extremeHigh - refHigh > maxBreakOut * PIP_SIZE))
-					continue;
-
-				if (findTradeHistory(Constants.ACTION_SELL, quotes[refPos].time) != null)
-					return null;
-
-				double triggerPrice = quotes[trigBar].close;
-
-				if (trade != null) {
-					if (Constants.ACTION_SELL.equals(trade.action)) {
-						return trade;
-					} else if (trade.status.equals(Constants.STATUS_FILLED)) {
-						closePositionByMarket(trade.remainingPositionSize, triggerPrice);
-					}
-				}
-
-				String detectDetail = "Prev High:" + refHigh + " " + quotes[refPos].time + " breakout high:" + extremeHigh + " " + quotes[b].time;
-
-				createOpenTrade(Constants.TRADE_RV, Constants.ACTION_SELL);
-				trade.status = Constants.STATUS_DETECTED;
-				trade.detectTime = quotes[lastbar].time;
-				trade.setFirstBreakOutStartTime(quotes[refPos].time);// for history lookup only
-				trade.stop = adjustPrice(extremeHigh, Constants.ADJUST_TYPE_DOWN);
-
-				TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-				tv.addNameValue("Detected", detectDetail);
-				trade.addTradeEvent(tv);
-
-				if ((MODE == Constants.SIGNAL_MODE) || (MODE == Constants.REAL_MODE)) {
-					super.strategy.addStrategyTrigger( trade.symbol + " " + trade.detectTime + " " + trade.action + " " + triggerPrice);
-					super.strategy.sentAlertEmail(AlertOption.detect, trade.symbol + " " + time_frame + " " + trade.action + " " + triggerPrice, trade);
-				}
-
-				if (MODE == Constants.SIGNAL_MODE) {
-					removeTrade();
-					return null;
-				} else {
-					enterMarketPosition(triggerPrice);
-					return trade;
-				}
-			}
-		} else if (bigTrend == Constants.DIRECTION_UP) {
-			for (int b = trigBar; b > trigBar - maxFailBars; b--) {
-				int refPos = b - 1;
-				for (int k = b - 1; k >= b - lookback; k--) {
-					if (quotes[k].low < quotes[refPos].low)
-						refPos = k;
-				}
-				double refLow = quotes[refPos].low;
-				if ((quotes[b].low >= refLow) || (refPos > b - minRefAge))
-					continue;
-
-				boolean failed = quotes[trigBar].close > refLow;
-				double extremeLow = quotes[b].low;
-				for (int j = b; j < trigBar; j++) {
-					if (quotes[j].close > refLow)
-						failed = false;
-					extremeLow = Math.min(extremeLow, quotes[j].low);
-				}
-				extremeLow = Math.min(extremeLow, quotes[trigBar].low);
-				if (!failed || (refLow - extremeLow > maxBreakOut * PIP_SIZE))
-					continue;
-
-				if (findTradeHistory(Constants.ACTION_BUY, quotes[refPos].time) != null)
-					return null;
-
-				double triggerPrice = quotes[trigBar].close;
-
-				if (trade != null) {
-					if (Constants.ACTION_BUY.equals(trade.action)) {
-						return trade;
-					} else if (trade.status.equals(Constants.STATUS_FILLED)) {
-						closePositionByMarket(trade.remainingPositionSize, triggerPrice);
-					}
-				}
-
-				String detectDetail = "Prev Low:" + refLow + " " + quotes[refPos].time + " breakout low:" + extremeLow + " " + quotes[b].time;
-
-				createOpenTrade(Constants.TRADE_RV, Constants.ACTION_BUY);
-				trade.status = Constants.STATUS_DETECTED;
-				trade.detectTime = quotes[lastbar].time;
-				trade.setFirstBreakOutStartTime(quotes[refPos].time);// for history lookup only
-				trade.stop = adjustPrice(extremeLow, Constants.ADJUST_TYPE_UP);
-
-				TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-				tv.addNameValue("Detected", detectDetail);
-				trade.addTradeEvent(tv);
-
-				if ((MODE == Constants.SIGNAL_MODE) || (MODE == Constants.REAL_MODE)) {
-					super.strategy.addStrategyTrigger( trade.symbol + " " + trade.detectTime + " " + trade.action + " " + triggerPrice);
-					super.strategy.sentAlertEmail(AlertOption.detect, trade.symbol + " " + time_frame + " " + trade.action + " " + triggerPrice, trade);
-				}
-
-				if (MODE == Constants.SIGNAL_MODE) {
-					removeTrade();
-					return null;
-				} else {
-					enterMarketPosition(triggerPrice);
-					return trade;
-				}
-			}
-		}
-		return null;
-	}
-
-	public Trade checkDiverageSignal_claude_pullback(QuoteData data, String time_frame, int lookback){
-		QuoteData[] quotes = getQuoteData(Constants.CHART_60_MIN);
-		QuoteData[] quotesL = getQuoteData(Constants.CHART_240_MIN);
-
-		int lastbar = quotes.length - 1;
-		int trigBar = lastbar - 1;
-		int maxFailBars = 3;
-		int maxBreakOut = 8;
-		double minPullBack = 3;
-		double[] ema = Indicator.calculateEMA(quotes, 20);
-		double avgBarSize = BarUtil.averageBarSize(quotes);
-		int bigTrend = TrendAnalysis.determineBigTrendUsingMA(quotesL);
-
-		if (trigBar < lookback + maxFailBars)
-			return null;
-
-		if (bigTrend == Constants.DIRECTION_DOWN) {
-			for (int b = trigBar; b > trigBar - maxFailBars; b--) {
-				int lowPos = b - 1;
-				for (int k = b - 1; k >= b - lookback; k--) {
-					if (quotes[k].low < quotes[lowPos].low)
-						lowPos = k;
-				}
-				int refPos = lowPos;
-				for (int k = lowPos; k <= b - 1; k++) {
-					if (quotes[k].high >= quotes[refPos].high)
-						refPos = k;
-				}
-				double refHigh = quotes[refPos].high;
-				if ((refPos == lowPos) || (quotes[b].high <= refHigh) || (quotes[b].high < ema[b]))
-					continue;
-				if (refHigh - quotes[lowPos].low < minPullBack * avgBarSize)
-					continue;
-
-				boolean failed = quotes[trigBar].close < refHigh;
-				double extremeHigh = quotes[trigBar].high;
-				for (int j = b; j < trigBar; j++) {
-					if (quotes[j].close < refHigh)
-						failed = false;
-					extremeHigh = Math.max(extremeHigh, quotes[j].high);
-				}
-				if (!failed || (extremeHigh - refHigh > maxBreakOut * PIP_SIZE))
-					continue;
-
-				if (findTradeHistory(Constants.ACTION_SELL, quotes[refPos].time) != null)
-					return null;
-
-				double triggerPrice = quotes[trigBar].close;
-
-				if (trade != null) {
-					if (Constants.ACTION_SELL.equals(trade.action)) {
-						return trade;
-					} else if (trade.status.equals(Constants.STATUS_FILLED)) {
-						closePositionByMarket(trade.remainingPositionSize, triggerPrice);
-					}
-				}
-
-				String detectDetail = "Pullback Low:" + quotes[lowPos].low + " " + quotes[lowPos].time + " Prev High:" + refHigh + " " + quotes[refPos].time + " breakout high:" + extremeHigh + " " + quotes[b].time;
-
-				createOpenTrade(Constants.TRADE_RV, Constants.ACTION_SELL);
-				trade.status = Constants.STATUS_DETECTED;
-				trade.detectTime = quotes[lastbar].time;
-				trade.setFirstBreakOutStartTime(quotes[refPos].time);// for history lookup only
-				trade.stop = adjustPrice(extremeHigh, Constants.ADJUST_TYPE_DOWN);
-
-				TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-				tv.addNameValue("Detected", detectDetail);
-				trade.addTradeEvent(tv);
-
-				if ((MODE == Constants.SIGNAL_MODE) || (MODE == Constants.REAL_MODE)) {
-					super.strategy.addStrategyTrigger( trade.symbol + " " + trade.detectTime + " " + trade.action + " " + triggerPrice);
-					super.strategy.sentAlertEmail(AlertOption.detect, trade.symbol + " " + time_frame + " " + trade.action + " " + triggerPrice, trade);
-				}
-
-				if (MODE == Constants.SIGNAL_MODE) {
-					removeTrade();
-					return null;
-				} else {
-					enterMarketPosition(triggerPrice);
-					return trade;
-				}
-			}
-		} else if (bigTrend == Constants.DIRECTION_UP) {
-			for (int b = trigBar; b > trigBar - maxFailBars; b--) {
-				int highPos = b - 1;
-				for (int k = b - 1; k >= b - lookback; k--) {
-					if (quotes[k].high > quotes[highPos].high)
-						highPos = k;
-				}
-				int refPos = highPos;
-				for (int k = highPos; k <= b - 1; k++) {
-					if (quotes[k].low <= quotes[refPos].low)
-						refPos = k;
-				}
-				double refLow = quotes[refPos].low;
-				if ((refPos == highPos) || (quotes[b].low >= refLow) || (quotes[b].low > ema[b]))
-					continue;
-				if (quotes[highPos].high - refLow < minPullBack * avgBarSize)
-					continue;
-
-				boolean failed = quotes[trigBar].close > refLow;
-				double extremeLow = quotes[trigBar].low;
-				for (int j = b; j < trigBar; j++) {
-					if (quotes[j].close > refLow)
-						failed = false;
-					extremeLow = Math.min(extremeLow, quotes[j].low);
-				}
-				if (!failed || (refLow - extremeLow > maxBreakOut * PIP_SIZE))
-					continue;
-
-				if (findTradeHistory(Constants.ACTION_BUY, quotes[refPos].time) != null)
-					return null;
-
-				double triggerPrice = quotes[trigBar].close;
-
-				if (trade != null) {
-					if (Constants.ACTION_BUY.equals(trade.action)) {
-						return trade;
-					} else if (trade.status.equals(Constants.STATUS_FILLED)) {
-						closePositionByMarket(trade.remainingPositionSize, triggerPrice);
-					}
-				}
-
-				String detectDetail = "Pullback High:" + quotes[highPos].high + " " + quotes[highPos].time + " Prev Low:" + refLow + " " + quotes[refPos].time + " breakout low:" + extremeLow + " " + quotes[b].time;
-
-				createOpenTrade(Constants.TRADE_RV, Constants.ACTION_BUY);
-				trade.status = Constants.STATUS_DETECTED;
-				trade.detectTime = quotes[lastbar].time;
-				trade.setFirstBreakOutStartTime(quotes[refPos].time);// for history lookup only
-				trade.stop = adjustPrice(extremeLow, Constants.ADJUST_TYPE_UP);
-
-				TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-				tv.addNameValue("Detected", detectDetail);
-				trade.addTradeEvent(tv);
-
-				if ((MODE == Constants.SIGNAL_MODE) || (MODE == Constants.REAL_MODE)) {
-					super.strategy.addStrategyTrigger( trade.symbol + " " + trade.detectTime + " " + trade.action + " " + triggerPrice);
-					super.strategy.sentAlertEmail(AlertOption.detect, trade.symbol + " " + time_frame + " " + trade.action + " " + triggerPrice, trade);
-				}
-
-				if (MODE == Constants.SIGNAL_MODE) {
-					removeTrade();
-					return null;
-				} else {
-					enterMarketPosition(triggerPrice);
-					return trade;
-				}
-			}
-		}
-		return null;
-	}
-
-	public Trade checkDiverageSignal_claude_pullback2(QuoteData data, String time_frame, int lookback){
-		QuoteData[] quotes = getQuoteData(Constants.CHART_60_MIN);
-		QuoteData[] quotesD = getQuoteData(Constants.CHART_DAILY);
-
-		int lastbar = quotes.length - 1;
-		int trigBar = lastbar - 1;
-		int lastbarD = quotesD.length - 1;
-		int maxBreakOut = 10;
-		int maxFailBars = 3;
-		double minPullBack = 2;
-		int maxPullbackTrades = 2;
-		int maxMomentumAge = 10;
-		double minMomentumMove = 2.0;
-		double maxRetrace = 0.618;
-		int chopWindow = 10;
-		int maxCrossings = 3;
-
-		if ((trigBar < lookback + 20) || (lastbarD < 21))
-			return null;
-
-		double[] stoch = Indicator.calculateStochastics(quotes, 14);
-		double avgBarSize = BarUtil.averageBarSize(quotes);
-
-		double avgBody = 0;
-		for (int i = lastbarD - 20; i < lastbarD; i++)
-			avgBody += Math.abs(quotesD[i].close - quotesD[i].open);
-		avgBody /= 20;
-
-		int largePos = -1;
-		int momentumStart = -1;
-		int dir = 0;
-		for (int i = lastbarD - 1; i >= lastbarD - maxMomentumAge; i--) {
-			int d = (quotesD[i].close > quotesD[i].open) ? 1 : -1;
-			int s = i;
-			while ((s - 1 > 0) && (d * (quotesD[s - 1].close - quotesD[s - 1].open) > 0))
-				s--;
-			if (d * (quotesD[i].close - quotesD[s].open) >= minMomentumMove * avgBody) {
-				largePos = i;
-				momentumStart = s;
-				dir = d;
-				break;
-			}
-		}
-		if (largePos == -1)
-			return null;
-
-		double[] emaD = Indicator.calculateEMA(quotesD, 20);
-		if (dir * (quotesD[lastbarD - 1].close - emaD[lastbarD - 1]) <= 0)
-			return null;
-
-		int crossings = 0;
-		for (int i = Math.max(20, lastbarD - chopWindow + 1); i < lastbarD; i++) {
-			if ((quotesD[i].close - emaD[i]) * (quotesD[i - 1].close - emaD[i - 1]) < 0)
-				crossings++;
-		}
-		if (crossings >= maxCrossings)
-			return null;
-
-		double thrustHigh = -Double.MAX_VALUE;
-		double thrustLow = Double.MAX_VALUE;
-		for (int i = momentumStart; i < lastbarD; i++) {
-			double dh = (dir > 0) ? quotesD[i].high : -quotesD[i].low;
-			double dl = (dir > 0) ? quotesD[i].low : -quotesD[i].high;
-			if (i >= largePos)
-				thrustHigh = Math.max(thrustHigh, dh);
-			if (i <= largePos)
-				thrustLow = Math.min(thrustLow, dl);
-		}
-
-		double[] hi = new double[quotes.length];
-		double[] lo = new double[quotes.length];
-		double[] cl = new double[quotes.length];
-		double[] st = new double[quotes.length];
-		for (int i = 0; i < quotes.length; i++) {
-			hi[i] = (dir > 0) ? quotes[i].high : -quotes[i].low;
-			lo[i] = (dir > 0) ? quotes[i].low : -quotes[i].high;
-			cl[i] = dir * quotes[i].close;
-			st[i] = (dir > 0) ? stoch[i] : 100 - stoch[i];
-		}
-
-		if (dir * (quotes[trigBar].close - quotes[trigBar].open) <= 0)
-			return null;
-
-		int hhPos = trigBar;
-		for (int k = trigBar; k >= trigBar - lookback; k--) {
-			if (hi[k] > hi[hhPos])
-				hhPos = k;
-		}
-		if (trigBar - hhPos < 3)
-			return null;
-
-		int pbLowPos = hhPos;
-		for (int k = hhPos; k <= trigBar; k++) {
-			if (lo[k] <= lo[pbLowPos])
-				pbLowPos = k;
-		}
-		if (hi[hhPos] - lo[pbLowPos] < minPullBack * avgBarSize)
-			return null;
-		if (thrustHigh - cl[trigBar] > maxRetrace * (thrustHigh - thrustLow))
-			return null;
-
-		String setup = null;
-		int refPos = -1;
-
-		for (int b = trigBar; (b > trigBar - maxFailBars) && (setup == null); b--) {
-			int p = hhPos;
-			for (int k = hhPos; k <= b - 1; k++) {
-				if (lo[k] <= lo[p])
-					p = k;
-			}
-			if ((p == hhPos) || (lo[b] >= lo[p]))
-				continue;
-
-			if ((b - p >= 3) && (st[b] > st[p])) {
-				setup = "Stochastics diverage";
-				refPos = p;
-				break;
-			}
-
-			if (b - p >= 2) {
-				double extreme = lo[trigBar];
-				boolean failed = cl[trigBar] > lo[p];
-				for (int j = b; j < trigBar; j++) {
-					if (cl[j] > lo[p])
-						failed = false;
-					extreme = Math.min(extreme, lo[j]);
-				}
-				if (failed && (lo[p] - extreme <= maxBreakOut * PIP_SIZE)) {
-					setup = "Small breakout";
-					refPos = p;
-				}
-			}
-		}
-
-		if ((setup == null) && (trigBar - 1 >= hhPos + 2)) {
-			int bPos = hhPos + 2;
-			for (int k = hhPos + 2; k <= trigBar - 1; k++) {
-				if (hi[k] >= hi[bPos])
-					bPos = k;
-			}
-			double slope = (hi[bPos] - hi[hhPos]) / (bPos - hhPos);
-			double lineNow = hi[hhPos] + slope * (trigBar - hhPos);
-			double linePrev = hi[hhPos] + slope * (trigBar - 1 - hhPos);
-			if ((slope < 0) && (cl[trigBar] > lineNow) && (cl[trigBar - 1] <= linePrev)) {
-				setup = "Trend line break";
-				refPos = bPos;
-			}
-		}
-
-		if (setup == null)
-			return null;
-
-		String action = (dir > 0) ? Constants.ACTION_BUY : Constants.ACTION_SELL;
-		if (findTradeHistory(action, quotes[hhPos].time) != null)
-			return null;
-
-		int pullbackTrades = 0;
-		for (Trade t : tradeHistory) {
-			if (t.action.equals(action) && (t.detectTime != null) && (t.detectTime.compareTo(quotesD[momentumStart].time) >= 0))
-				pullbackTrades++;
-		}
-		if (pullbackTrades >= maxPullbackTrades)
-			return null;
-
-		double triggerPrice = quotes[trigBar].close;
-		double stopPrice = (dir > 0) ? lo[pbLowPos] : -lo[pbLowPos];
-
-		if (trade != null) {
-			if (action.equals(trade.action)) {
-				return trade;
-			} else if (trade.status.equals(Constants.STATUS_FILLED)) {
-				closePositionByMarket(trade.remainingPositionSize, triggerPrice);
-			}
-		}
-
-		String detectDetail = setup + " Pullback Start:" + quotes[hhPos].time + " Ref:" + quotes[refPos].time + " Pullback Extreme:" + stopPrice + " " + quotes[pbLowPos].time;
-
-		createOpenTrade(Constants.TRADE_RV, action);
-		trade.status = Constants.STATUS_DETECTED;
-		trade.detectTime = quotes[lastbar].time;
-		trade.setFirstBreakOutStartTime(quotes[hhPos].time);// for history lookup only
-		trade.stop = adjustPrice(stopPrice, (dir > 0) ? Constants.ADJUST_TYPE_UP : Constants.ADJUST_TYPE_DOWN);
-
-		TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-		tv.addNameValue("Detected", detectDetail);
-		trade.addTradeEvent(tv);
-
-		if ((MODE == Constants.SIGNAL_MODE) || (MODE == Constants.REAL_MODE)) {
-			super.strategy.addStrategyTrigger( trade.symbol + " " + trade.detectTime + " " + trade.action + " " + triggerPrice);
-			super.strategy.sentAlertEmail(AlertOption.detect, trade.symbol + " " + time_frame + " " + trade.action + " " + triggerPrice, trade);
-		}
-
-		if (MODE == Constants.SIGNAL_MODE) {
-			removeTrade();
-			return null;
-		} else {
-			enterMarketPosition(triggerPrice);
-			return trade;
-		}
-	}
-
-
-
-	public Trade checkDiverageSignal_claude_pullback_bigbar(QuoteData data, String time_frame, int lookback){
-		QuoteData[] quotes = getQuoteData(Constants.CHART_60_MIN);
-		QuoteData[] quotesD = getQuoteData(Constants.CHART_DAILY);
-
-		int lastbar = quotes.length - 1;
-		int trigBar = lastbar - 1;
-		int lastbarD = quotesD.length - 1;
-		int dailyWindow = 60;
-		int maxBreakOut = 10;
-		int maxFailBars = 3;
-		double minPullBack = 2;
-		int maxPullbackTrades = 2;
-		double maxRetrace = 0.618;
-		int chopWindow = 10;
-		int maxCrossings = 3;
-
-		if ((trigBar < lookback + 20) || (lastbarD < dailyWindow + 1))
-			return null;
-
-		int dailyOffset = lastbarD - dailyWindow;
-		QuoteData[] completedD = java.util.Arrays.copyOfRange(quotesD, dailyOffset, lastbarD);
-		BarTrendDetector btd = new BarTrendDetector(completedD, PIP_SIZE);
-		BarTrendBarDTO bigTrend = btd.detectTrend();
-		if (bigTrend == null)
-			return null;
-
-		int dir = (bigTrend.direction == Constants.TREND_UP) ? 1 : -1;
-		int momentumStart = dailyOffset + bigTrend.begin;
-		double thrustHigh = (dir > 0) ? bigTrend.high : -bigTrend.low;
-		double thrustLow = (dir > 0) ? bigTrend.low : -bigTrend.high;
-
-		double[] emaD = Indicator.calculateEMA(quotesD, 20);
-		if (dir * (quotesD[lastbarD - 1].close - emaD[lastbarD - 1]) <= 0)
-			return null;
-
-		int crossings = 0;
-		for (int i = Math.max(20, lastbarD - chopWindow + 1); i < lastbarD; i++) {
-			if ((quotesD[i].close - emaD[i]) * (quotesD[i - 1].close - emaD[i - 1]) < 0)
-				crossings++;
-		}
-		if (crossings >= maxCrossings)
-			return null;
-
-		double[] stoch = Indicator.calculateStochastics(quotes, 14);
-		double avgBarSize = BarUtil.averageBarSize(quotes);
-
-		double[] hi = new double[quotes.length];
-		double[] lo = new double[quotes.length];
-		double[] cl = new double[quotes.length];
-		double[] st = new double[quotes.length];
-		for (int i = 0; i < quotes.length; i++) {
-			hi[i] = (dir > 0) ? quotes[i].high : -quotes[i].low;
-			lo[i] = (dir > 0) ? quotes[i].low : -quotes[i].high;
-			cl[i] = dir * quotes[i].close;
-			st[i] = (dir > 0) ? stoch[i] : 100 - stoch[i];
-		}
-
-		if (dir * (quotes[trigBar].close - quotes[trigBar].open) <= 0)
-			return null;
-
-		int hhPos = trigBar;
-		for (int k = trigBar; k >= trigBar - lookback; k--) {
-			if (hi[k] > hi[hhPos])
-				hhPos = k;
-		}
-		if (trigBar - hhPos < 3)
-			return null;
-
-		int pbLowPos = hhPos;
-		for (int k = hhPos; k <= trigBar; k++) {
-			if (lo[k] <= lo[pbLowPos])
-				pbLowPos = k;
-		}
-		if (hi[hhPos] - lo[pbLowPos] < minPullBack * avgBarSize)
-			return null;
-		if (thrustHigh - cl[trigBar] > maxRetrace * (thrustHigh - thrustLow))
-			return null;
-
-		String setup = null;
-		int refPos = -1;
-
-		for (int b = trigBar; (b > trigBar - maxFailBars) && (setup == null); b--) {
-			int p = hhPos;
-			for (int k = hhPos; k <= b - 1; k++) {
-				if (lo[k] <= lo[p])
-					p = k;
-			}
-			if ((p == hhPos) || (lo[b] >= lo[p]))
-				continue;
-
-			if ((b - p >= 3) && (st[b] > st[p])) {
-				setup = "Stochastics diverage";
-				refPos = p;
-				break;
-			}
-
-			if (b - p >= 2) {
-				double extreme = lo[trigBar];
-				boolean failed = cl[trigBar] > lo[p];
-				for (int j = b; j < trigBar; j++) {
-					if (cl[j] > lo[p])
-						failed = false;
-					extreme = Math.min(extreme, lo[j]);
-				}
-				if (failed && (lo[p] - extreme <= maxBreakOut * PIP_SIZE)) {
-					setup = "Small breakout";
-					refPos = p;
-				}
-			}
-		}
-
-		if ((setup == null) && (trigBar - 1 >= hhPos + 2)) {
-			int bPos = hhPos + 2;
-			for (int k = hhPos + 2; k <= trigBar - 1; k++) {
-				if (hi[k] >= hi[bPos])
-					bPos = k;
-			}
-			double slope = (hi[bPos] - hi[hhPos]) / (bPos - hhPos);
-			double lineNow = hi[hhPos] + slope * (trigBar - hhPos);
-			double linePrev = hi[hhPos] + slope * (trigBar - 1 - hhPos);
-			if ((slope < 0) && (cl[trigBar] > lineNow) && (cl[trigBar - 1] <= linePrev)) {
-				setup = "Trend line break";
-				refPos = bPos;
-			}
-		}
-
-		if (setup == null)
-			return null;
-
-		String action = (dir > 0) ? Constants.ACTION_BUY : Constants.ACTION_SELL;
-		if (findTradeHistory(action, quotes[hhPos].time) != null)
-			return null;
-
-		int pullbackTrades = 0;
-		for (Trade t : tradeHistory) {
-			if (t.action.equals(action) && (t.detectTime != null) && (t.detectTime.compareTo(quotesD[momentumStart].time) >= 0))
-				pullbackTrades++;
-		}
-		if (pullbackTrades >= maxPullbackTrades)
-			return null;
-
-		double triggerPrice = quotes[trigBar].close;
-		double stopPrice = (dir > 0) ? lo[pbLowPos] : -lo[pbLowPos];
-
-		if (trade != null) {
-			if (action.equals(trade.action)) {
-				return trade;
-			} else if (trade.status.equals(Constants.STATUS_FILLED)) {
-				closePositionByMarket(trade.remainingPositionSize, triggerPrice);
-			}
-		}
-
-		String detectDetail = setup + " BigBar type:" + bigTrend.trendType + " Momentum:" + completedD[bigTrend.begin].time + " x" + bigTrend.triggerBarSize + " Pullback Start:" + quotes[hhPos].time + " Ref:" + quotes[refPos].time + " Pullback Extreme:" + stopPrice + " " + quotes[pbLowPos].time;
-
-		createOpenTrade(Constants.TRADE_RV, action);
-		trade.status = Constants.STATUS_DETECTED;
-		trade.detectTime = quotes[lastbar].time;
-		trade.setFirstBreakOutStartTime(quotes[hhPos].time);
-		trade.stop = adjustPrice(stopPrice, (dir > 0) ? Constants.ADJUST_TYPE_UP : Constants.ADJUST_TYPE_DOWN);
-
-		TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-		tv.addNameValue("Detected", detectDetail);
-		trade.addTradeEvent(tv);
-
-		if ((MODE == Constants.SIGNAL_MODE) || (MODE == Constants.REAL_MODE)) {
-			super.strategy.addStrategyTrigger( trade.symbol + " " + trade.detectTime + " " + trade.action + " " + triggerPrice);
-			super.strategy.sentAlertEmail(AlertOption.detect, trade.symbol + " " + time_frame + " " + trade.action + " " + triggerPrice, trade);
-		}
-
-		if (MODE == Constants.SIGNAL_MODE) {
-			removeTrade();
-			return null;
-		} else {
-			enterMarketPosition(triggerPrice);
-			return trade;
-		}
-	}
 
 	public Trade checkDiverageSignal_trend_continuation(QuoteData data) {
 		QuoteData[] quotes = getQuoteData(Constants.CHART_60_MIN);
@@ -2872,152 +2317,6 @@ public class RV_Diverage extends TradeManager2 {
 				}
 			}
 		}
-		return null;
-	}
-	
-
-	public Trade checkStochasticsDiverage(QuoteData data) {
-		QuoteData[] quotes = getQuoteData(Constants.CHART_60_MIN);
-		int lastbar = quotes.length - 1;
-		double[] ema = Indicator.calculateEMA(quotes, 20);
-
-		QuoteData[] quotesL = getQuoteData(Constants.CHART_DAILY);
-		double[] ema20L = Indicator.calculateEMA(quotesL, 20);
-		int lastbarL = quotesL.length - 1;
-
-		BarTrendDetector tbddL = new BarTrendDetector(quotesL, PIP_SIZE);
-		//tbddL.analysis_pullback(quotesL, PIP_SIZE);
-		//BarTrendBarDTO detect = tbddL.analysis_pullback(quotesL, PIP_SIZE);
-
-		StochasticsDiverageDAO sd = PatternDetector.detectStochasticsDiverage(data, quotes);
-		if (sd != null && sd.direction == Constants.DIRECTION_UP){
-				// check large trends
-			/*List<BarTrendBarDTO> largeBars = tbddL.getTrends();
-			BarTrendBarDTO lastLargeBar = largeBars.get(largeBars.size()-1);
-			BarTrendBarDTO prevLargeBar = largeBars.get(largeBars.size()-2);
-			
-			if (!(quotesL[lastbarL].close < ema20L[lastbarL]))
-				return null;
-			if (!(lastLargeBar.direction == Constants.DIRECTION_UP && prevLargeBar.direction == Constants.DIRECTION_DOWN ))
-				return null;
-			if (!(Math.abs(quotesL[lastLargeBar.end].high - quotesL[lastLargeBar.begin].low )  < Math.abs(quotesL[prevLargeBar.begin].high - quotesL[prevLargeBar.end].low)))
-				return null;*/
-
-			if (findTradeHistory(Constants.ACTION_SELL, quotes[sd.prePos].time) != null)
-				return null;
-			logger.warning(symbol + " SELL detected " + data.time + " pullback break is ");
-			//tbddL.printBars(quotesL, PIP_SIZE);
-
-			//warning("sell detected 1 " + data.time + " push start:" + ((QuoteData) quotes[pushStart]).time);
-			/*System.out.println(symbol + " " + ((QuoteData) quotes[phl.prePos]).time + "@" + ((QuoteData) quotes[phl.prePos]).high + "  -  " + ((QuoteData) quotes[phl.curPos]).time + "@" + ((QuoteData) quotes[phl.curPos]).high + " pullback@" + phl.pullBack.time);*/
-
-			double entryPrice = quotes[sd.prePos].high;
-			createOpenTrade(Constants.TRADE_RV, Constants.ACTION_SELL);
-			trade.status = Constants.STATUS_DETECTED;
-			trade.status = Constants.STATUS_DETECTED;
-			trade.detectTime = quotes[lastbar].time;
-			trade.setFirstBreakOutStartTime(quotes[sd.prePos].time);// for history lookup only
-			trade.pullBackStartTime = quotes[sd.pushStart].time;
-			trade.entryPrice = trade.triggerPrice = entryPrice;
-
-			TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-			trade.addTradeEvent(tv);
-
-			if (MODE == Constants.SIGNAL_MODE) {
-				removeTrade();
-				return null;
-			} else {
-				return trade;
-			}
-		} else if (sd != null && sd.direction == Constants.DIRECTION_DOWN){
-			if (findTradeHistory(Constants.ACTION_BUY, quotes[sd.prePos].time) != null)
-				return null;
-			logger.warning(symbol + " BUY detected " + data.time + " pullback break is ");
-			//tbddL.printBars(quotesL, PIP_SIZE);
-
-			double entryPrice = quotes[sd.prePos].high;
-			createOpenTrade(Constants.TRADE_RV, Constants.ACTION_BUY);
-			trade.status = Constants.STATUS_DETECTED;
-			trade.detectTime = quotes[lastbar].time;
-			trade.setFirstBreakOutStartTime(quotes[sd.prePos].time);
-			trade.pullBackStartTime = quotes[sd.pushStart].time;
-			trade.entryPrice = trade.triggerPrice = entryPrice;
-
-			TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-			trade.addTradeEvent(tv);
-
-			if (MODE == Constants.SIGNAL_MODE) {
-				removeTrade();
-				return null;
-			} else {
-				return trade;
-			}
-		}
-		return null;
-	}
-
-
-	/************************************************
-	* this is to check small breakouts in a row
-	*********************************************** */
-	public Trade checkSmallBreakOuts(QuoteData data) {
-		QuoteData[] quotes = getQuoteData(Constants.CHART_60_MIN);
-		int lastbar = quotes.length - 1;
-		double[] ema = Indicator.calculateEMA(quotes, 20);
-
-		SmallBreakOutDAO sd = PatternDetector.detectSmallBreakOut(data, quotes, PIP_SIZE);
-		if (sd != null && sd.direction == Constants.DIRECTION_UP){
-			if (findTradeHistory(Constants.ACTION_SELL, quotes[sd.phl.prePos].time) != null)
-				return null;
-			logger.warning(symbol + " SELL detected " + data.time + " pullback break is ");
-			//tbddL.printBars(quotesL, PIP_SIZE);
-
-			//warning("sell detected 1 " + data.time + " push start:" + ((QuoteData) quotes[pushStart]).time);
-			/*System.out.println(symbol + " " + ((QuoteData) quotes[phl.prePos]).time + "@" + ((QuoteData) quotes[phl.prePos]).high + "  -  " + ((QuoteData) quotes[phl.curPos]).time + "@" + ((QuoteData) quotes[phl.curPos]).high + " pullback@" + phl.pullBack.time);*/
-
-			double entryPrice = quotes[sd.phl.prePos].high;
-			createOpenTrade(Constants.TRADE_RV, Constants.ACTION_SELL);
-			trade.status = Constants.STATUS_DETECTED;
-			trade.status = Constants.STATUS_DETECTED;
-			trade.detectTime = quotes[lastbar].time;
-			trade.setFirstBreakOutStartTime(quotes[sd.phl.prePos].time);// for history lookup only
-			trade.pullBackStartTime = quotes[sd.phl.pushStart].time;
-			trade.entryPrice = trade.triggerPrice = entryPrice;
-
-			TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-			trade.addTradeEvent(tv);
-
-			if (MODE == Constants.SIGNAL_MODE) {
-				removeTrade();
-				return null;
-			} else {
-				return trade;
-			}
-		} else if (sd != null && sd.direction == Constants.DIRECTION_DOWN){
-			if (findTradeHistory(Constants.ACTION_BUY, quotes[sd.phl.prePos].time) != null)
-				return null;
-			logger.warning(symbol + " BUY detected " + data.time + " pullback break is ");
-			//tbddL.printBars(quotesL, PIP_SIZE);
-
-			double entryPrice = quotes[sd.phl.prePos].high;
-			createOpenTrade(Constants.TRADE_RV, Constants.ACTION_BUY);
-			trade.status = Constants.STATUS_DETECTED;
-			trade.detectTime = quotes[lastbar].time;
-			trade.setFirstBreakOutStartTime(quotes[sd.phl.prePos].time);
-			trade.pullBackStartTime = quotes[sd.phl.pushStart].time;
-			trade.entryPrice = trade.triggerPrice = entryPrice;
-
-			TradeEvent tv = new TradeEvent(TradeEvent.TRADE_DETECTED, quotes[lastbar].time);
-			trade.addTradeEvent(tv);
-
-			if (MODE == Constants.SIGNAL_MODE) {
-				removeTrade();
-				return null;
-			} else {
-				return trade;
-			}
-		}
-
 		return null;
 	}
 

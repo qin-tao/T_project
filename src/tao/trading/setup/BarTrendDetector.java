@@ -2,12 +2,12 @@ package tao.trading.setup;
 
 import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.List;
 
 import tao.trading.Constants;
 import tao.trading.Indicator;
 import tao.trading.Pattern;
 import tao.trading.QuoteData;
+import tao.trading.dao.ConsectiveBars;
 import tao.trading.dao.MABreakOutList;
 import tao.trading.strategy.util.BarUtil;
 import tao.trading.strategy.util.Utility;
@@ -35,14 +35,8 @@ public class BarTrendDetector {
 		BarTrendBarDTO currElement = null;
 		if (BarUtil.isUpBar(original_quotes[0]))
 			currElement = new BarTrendBarDTO(Constants.DIRECTION_UP);
-		else if (BarUtil.isDownBar(original_quotes[0]))
-			currElement = new BarTrendBarDTO(Constants.DIRECTION_DOWN);
 		else 
-			currElement = new BarTrendBarDTO(Constants.DIRECTION_UNKNOWN);
-		/*currElement.open = original_quotes[0].open;
-		currElement.close = original_quotes[0].close;
-		currElement.high = original_quotes[0].high;
-		currElement.low = original_quotes[0].low;*/
+			currElement = new BarTrendBarDTO(Constants.DIRECTION_DOWN);
 		currElement.begin = currElement.end = 0;
 		bars.add(currElement);
 
@@ -50,7 +44,7 @@ public class BarTrendDetector {
 
 		for ( int i = 1; i <= lastbar; i++){
 			if (BarUtil.isUpBar(quotes[i])/* && ( BarUtil.barSize(quotes[i]) > 5 * PIP_SIZE )*/){
-				if (currElement.direction != Constants.DIRECTION_UP ){
+				if (currElement.direction == Constants.DIRECTION_DOWN ){
 					currElement = new BarTrendBarDTO(Constants.DIRECTION_UP);
 					currElement.begin = currElement.end = i;
 					bars.add(currElement);
@@ -58,7 +52,7 @@ public class BarTrendDetector {
 				}
 			}
 			else if (BarUtil.isDownBar(quotes[i])/* && ( BarUtil.barSize(quotes[i]) > 5 * PIP_SIZE*//* avgBarSize/6*/ ){
-				if (( currElement.direction != Constants.DIRECTION_DOWN )){
+				if (( currElement.direction == Constants.DIRECTION_UP )){
 					currElement = new BarTrendBarDTO(Constants.DIRECTION_DOWN);
 					currElement.begin = currElement.end = i;
 					bars.add(currElement);
@@ -69,7 +63,7 @@ public class BarTrendDetector {
 			currElement.end = i;  // open = close no direction
 		}
 		
-		//sortTrendChange();
+		sortTrendChange();
 	}
 	
 	
@@ -128,31 +122,26 @@ public class BarTrendDetector {
 	}
 
 	
-	public void printBars(QuoteData[] quotes, double PIP_SIZE){
-		Iterator<BarTrendBarDTO> it = bars.iterator();
-		while(it.hasNext()) {
-			BarTrendBarDTO obj = it.next();
-			System.out.println(obj.toString(quotes, PIP_SIZE));
-		}
-	}
 	
-	public void printTrend(QuoteData[] quotes, double PIP_SIZE){
+	
+
+	public void printTrend(QuoteData[] quotes){
 		   Iterator<BarTrendBarDTO> it = bars.iterator();
 		    while(it.hasNext()) {
 		      BarTrendBarDTO obj = it.next();
-			     System.out.println(obj.toString(quotes, PIP_SIZE));
+		      if ( obj.newTrend ){
+			      System.out.println(obj.toString(quotes));
+		    	  //System.out.println(obj.trend + " " + obj.time);
+		      }
 		    }
+	
 	}
 	
 	
-	public BarTrendTrendDTO getLastTrend(){
-		return trend_sorters.get(trend_sorters.size()-1);
+	public BarTrendBarDTO getLastTrend(){
+		return bars.get(trend_sorters.size()-1);
 	}
-
-	public List<BarTrendBarDTO> getTrends(){
-		return bars;
-	}
-
+	
 	// obsolete
 	public BarTrendBarDTO detectTrend(QuoteData lastBar){
 		int lastbar = bars.size()-1;
@@ -243,35 +232,40 @@ public class BarTrendDetector {
 	
 	//this one
 	public BarTrendBarDTO detectTrend(){
-		if (bars.size() < 2)
-			return null;
 		int lastElement = bars.size()-1;
 		BarTrendBarDTO preElement = bars.get(lastElement-1);
 		BarTrendBarDTO curElement = bars.get(lastElement);
 
 		double avgOpenCloseBarSize = BarUtil.averageBarSizeOpenClose(original_quotes);
 		if ( Math.abs(original_quotes[curElement.begin].open - original_quotes[curElement.end].close ) > 2.5 * avgOpenCloseBarSize){
-			if ( curElement.direction == Constants.DIRECTION_UP )
-				return buildTrend(TYPE_1, Constants.TREND_UP, curElement, avgOpenCloseBarSize);
-			else if ( curElement.direction == Constants.DIRECTION_DOWN )
-				return buildTrend(TYPE_1, Constants.TREND_DOWN, curElement, avgOpenCloseBarSize);
+			if ( curElement.direction == Constants.DIRECTION_UP ) {
+				return new BarTrendBarDTO(TYPE_1, Constants.TREND_UP, original_quotes[curElement.begin]);
+				//return null;
+			}
+			else if ( curElement.direction == Constants.DIRECTION_DOWN ) {
+				return new BarTrendBarDTO(TYPE_1, Constants.TREND_DOWN, original_quotes[curElement.begin]);
+				//return null;
+				
+			}
 		}
-
+		
 		if ( Math.abs(original_quotes[preElement.begin].open - original_quotes[preElement.end].close ) > 2.5 * avgOpenCloseBarSize){
-			double runHigh = getHigh(preElement);
-			double runLow = getLow(preElement);
 			if ( preElement.direction == Constants.DIRECTION_UP ){
-				double point618 = runHigh - 0.618*(runHigh - runLow);
-				if ( getLow(curElement) > point618 )
-					return buildTrend(TYPE_2, Constants.TREND_UP, preElement, avgOpenCloseBarSize);
-			}
+				double point618 = original_quotes[preElement.end].high - 0.618*(original_quotes[preElement.end].high - original_quotes[preElement.begin].low);
+				//if ( original_quotes[curElement.end].low > original_quotes[preElement.begin].open )
+				if ( original_quotes[curElement.end].low > point618 )
+					return new BarTrendBarDTO(TYPE_2, Constants.TREND_UP, original_quotes[preElement.begin]);
+					//return null;
+			}	
 			else if ( preElement.direction == Constants.DIRECTION_DOWN ){
-				double point618 = runLow + 0.618*(runHigh - runLow);
-				if ( getHigh(curElement) < point618 )
-					return buildTrend(TYPE_2, Constants.TREND_DOWN, preElement, avgOpenCloseBarSize);
-			}
+				double point618 = original_quotes[preElement.end].low + 0.618*(original_quotes[preElement.begin].high - original_quotes[preElement.end].low);
+				//if ( original_quotes[curElement.end].high < original_quotes[preElement.begin].open )
+				if ( original_quotes[curElement.end].high < point618 )
+					return new BarTrendBarDTO(TYPE_2, Constants.TREND_DOWN, original_quotes[preElement.begin]);
+					//return null;
+			}	
 		}
-
+		
 		return null;
 		
 		/*
@@ -311,47 +305,6 @@ public class BarTrendDetector {
 		}
 		return null;*/
 		
-	}
-
-	public BarTrendBarDTO detectBigBarTrend(double minMultiple, int maxAge, double maxRetrace){
-		int last = original_quotes.length - 1;
-		for (int e = bars.size() - 1; e >= 0; e--){
-			BarTrendBarDTO run = bars.get(e);
-			if (run.end < last - maxAge)
-				break;
-			if (( run.direction != Constants.DIRECTION_UP ) && ( run.direction != Constants.DIRECTION_DOWN ))
-				continue;
-			if ( Math.abs(original_quotes[run.end].close - original_quotes[run.begin].open) < minMultiple * avgBarSizeOpenClose )
-				continue;
-
-			double runHigh = getHigh(run);
-			double runLow = getLow(run);
-			boolean valid = true;
-			for (int i = run.end + 1; i <= last; i++){
-				if (run.direction == Constants.DIRECTION_UP && original_quotes[i].low < runHigh - maxRetrace * (runHigh - runLow))
-					valid = false;
-				if (run.direction == Constants.DIRECTION_DOWN && original_quotes[i].high > runLow + maxRetrace * (runHigh - runLow))
-					valid = false;
-			}
-			if (!valid)
-				continue;
-
-			int trend = (run.direction == Constants.DIRECTION_UP) ? Constants.TREND_UP : Constants.TREND_DOWN;
-			return buildTrend(( run.end == last ) ? TYPE_1 : TYPE_2, trend, run, avgBarSizeOpenClose);
-		}
-		return null;
-	}
-
-	private BarTrendBarDTO buildTrend(int type, int trend, BarTrendBarDTO run, double avgOpenCloseBarSize){
-		BarTrendBarDTO t = new BarTrendBarDTO(type, trend, original_quotes[run.begin]);
-		t.begin = run.begin;
-		t.end = run.end;
-		t.open = original_quotes[run.begin].open;
-		t.close = original_quotes[run.end].close;
-		t.high = getHigh(run);
-		t.low = getLow(run);
-		t.triggerBarSize = Math.abs(t.close - t.open) / avgOpenCloseBarSize;
-		return t;
 	}
 
 	public BarTrendTrendDTO getTrendDirection2(){
@@ -401,7 +354,7 @@ public class BarTrendDetector {
 					return null;
 		}
 		else if (BarUtil.isDownBar(original_quotes[breakOutBar])){
-			for ( int i = breakOutBar-1; i >= breakOutBar-4; i--)
+			for ( int i = lastbar-2; i >= lastbar-5; i--)
 				if (original_quotes[i].low < original_quotes[breakOutBar].low)
 					return null;
 		}
@@ -597,7 +550,7 @@ public class BarTrendDetector {
 					return null;
 		}
 		else if (BarUtil.isDownBar(original_quotes[breakOutBar])){
-			for ( int i = breakOutBar-1; i >= breakOutBar-4; i--)
+			for ( int i = lastbar-2; i >= lastbar-5; i--)
 				if (original_quotes[i].low < original_quotes[breakOutBar].low)
 					return null;
 		}
@@ -742,97 +695,11 @@ public class BarTrendDetector {
 
 
 	
-	public void analysis(){
-		trend_sorters = new ArrayList<BarTrendTrendDTO>(); ;
-		BarTrendTrendDTO current = new BarTrendTrendDTO(bars.get(0).direction);
-		current.begin = current.end = 0;
-		trend_sorters.add(current);
-		
-		for ( int i = 1; i < bars.size(); i++){
-			if ( bars.get(i).direction == Constants.DIRECTION_UP ){
-				if ( current.direction == Constants.DIRECTION_DOWN ){
-					//if ( getHigh(trend_detectors.get(i)) > original_quotes[trend_detectors.get(i-1).begin].open){
-					//if ( getHigh(bars.get(i)) > original_quotes[bars.get(i-1).begin].high){
-					if ( original_quotes[bars.get(i).end].close > original_quotes[bars.get(i-1).begin].open){
-						current = new BarTrendTrendDTO(Constants.DIRECTION_UP );
-						current.begin = current.end = i;
-						current.triggerPrice = original_quotes[bars.get(i-1).begin].open;
-						//no need for trigger pos now
-						/*for ( int j = bars.get(i).begin; j<=bars.get(i).end;j++){
-							//if (original_quotes[j].high > original_quotes[trend_detectors.get(i-1).begin].open){
-							if (original_quotes[j].high > original_quotes[bars.get(i-1).begin].high){
-								current.triggerPos = j;
-								break;
-							}
-						}*/
-						trend_sorters.add(current);
-						continue;
-					}
-				}
-			}
-			else if ( bars.get(i).direction == Constants.DIRECTION_DOWN ){
-				if ( current.direction == Constants.DIRECTION_UP ){
-					//if ( getLow(trend_detectors.get(i)) < original_quotes[trend_detectors.get(i-1).begin].open){
-					//if ( getLow(bars.get(i)) < original_quotes[bars.get(i-1).begin].low){
-					if ( original_quotes[bars.get(i).end].close < original_quotes[bars.get(i-1).begin].open){
-						current = new BarTrendTrendDTO(Constants.DIRECTION_DOWN );
-						current.begin = current.end = i;
-						current.triggerPrice = original_quotes[bars.get(i-1).begin].open;
-						//no need for trigger pos now
-						/*for ( int j = bars.get(i).begin; j<=bars.get(i).begin;j++){
-							//if (original_quotes[j].low < original_quotes[trend_detectors.get(i-1).end].open){
-							if (original_quotes[j].low < original_quotes[bars.get(i-1).end].low){
-								current.triggerPos = j;
-								break;
-							}
-						}*/
-						trend_sorters.add(current);
-						continue;
-					}
-				}
-			}
-			// default, the current continues
-			current.end = i;
-		}
-	}
+	
 
 	
-	public BarTrendBarDTO analysis_pullback(QuoteData[] quotes, double PIP_SIZE){
-		BarTrendBarDTO detect = new BarTrendBarDTO(Constants.DIRECTION_UNKNOWN);
-		
-		BarTrendBarDTO lastBar = bars.get(bars.size()-1);
-		BarTrendBarDTO prevBar = bars.get(bars.size()-2);
-
-		double lastBarSize = 0;
-		double prevBarSize = 0;
-		
-		if ( lastBar.direction == Constants.DIRECTION_UP ){
-			lastBarSize = quotes[lastBar.end].high - quotes[lastBar.begin].low;
-			// prevBar is down
-			prevBarSize = quotes[prevBar.begin].high - quotes[prevBar.end].low;
-		} else if( lastBar.direction == Constants.DIRECTION_DOWN ){
-			lastBarSize = quotes[lastBar.begin].high - quotes[lastBar.end].low;
-			// prevBar is up
-			prevBarSize = quotes[prevBar.end].high - quotes[prevBar.begin].low;
-		}
-
-		averageBarSize = BarUtil.averageBarSize(original_quotes);
-		avgBarSizeOpenClose = BarUtil.averageBarSizeOpenClose(original_quotes);
-
-		//System.out.println("Previous bar start:" + quotes[prevBar.begin].time + " end:" + quotes[prevBar.end].time + " Previous bar size:" + prevBarSize/PIP_SIZE );
-		//System.out.println("Last bar size:" + quotes[lastBar.begin].time + " end:" + quotes[lastBar.end].time + " Last bar size:" + lastBarSize/PIP_SIZE );
-		if  (( prevBarSize > 1.5 * averageBarSize ) && ( lastBarSize < prevBarSize / 2 )){
-			if ( prevBar.direction == Constants.DIRECTION_UP ){
-				detect.direction = Constants.DIRECTION_UP_ON_PULLBACK;
-				detect.high = quotes[prevBar.begin].high;
-			}
-			else if ( prevBar.direction == Constants.DIRECTION_DOWN ){
-				detect.direction = Constants.DIRECTION_DOWN_ON_PULLBACK;
-				detect.low = quotes[prevBar.begin].low;
-			}
-		}
-		return detect;
-	}
+	
+	
 	
 	
 	private double getHigh( BarTrendBarDTO btdd ){
@@ -845,7 +712,7 @@ public class BarTrendDetector {
 	}
 	
 	private double getLow( BarTrendBarDTO btdd ){
-		double low = Double.MAX_VALUE;
+		double low = 999;
 		for ( int i = btdd.begin; i <= btdd.end; i++){
 			if ( original_quotes[i].low < low )
 				low = original_quotes[i].low;
